@@ -1,0 +1,28 @@
+{
+  "name": "@ubicacion/tracked",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . && vite build",
+    "cap:sync": "npm run build && cap sync",
+    "test": "tsx --test src/deep-link.test.ts src/invitation-flow.test.ts src/background-tracker.test.ts scripts/secure-headers.test.mjs"
+  },
+  "dependencies": {
+    "@ubicacion/shared": "*",
+    "@aparajita/capacitor-secure-storage": "^8.0.1",
+    "@capgo/background-geolocation": "8.6.5",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/ios": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vite": "^8.4.0"
+  }
+}

@@ -1,0 +1,278 @@
+diff --git a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/GeofenceStore.java b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/GeofenceStore.java
+index f9aee2b..4c4a42b 100644
+--- a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/GeofenceStore.java
++++ b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/GeofenceStore.java
+@@ -99,7 +99,10 @@ final class GeofenceStore {
+             editor.remove(KEY_HEADERS);
+         } else {
+             editor.putString(KEY_URL, url);
+-            editor.putString(KEY_HEADERS, LocationStore.headersToJson(headers));
++            editor.putString(
++                KEY_HEADERS,
++                SecureHeaderStorage.encrypt(LocationStore.headersToJson(headers), SecureHeaderStorage.GEOFENCE_KEY_ALIAS)
++            );
+         }
+         editor.putBoolean(KEY_NOTIFY_ON_ENTRY, notifyOnEntry);
+         editor.putBoolean(KEY_NOTIFY_ON_EXIT, notifyOnExit);
+@@ -122,11 +125,17 @@ final class GeofenceStore {
+     }
+ 
+     static void saveHeaders(Context context, Map<String, String> headers) {
+-        prefs(context).edit().putString(KEY_HEADERS, LocationStore.headersToJson(headers)).apply();
++        prefs(context).edit()
++            .putString(
++                KEY_HEADERS,
++                SecureHeaderStorage.encrypt(LocationStore.headersToJson(headers), SecureHeaderStorage.GEOFENCE_KEY_ALIAS)
++            )
++            .apply();
+     }
+ 
+     static Map<String, String> getHeaders(Context context) {
+-        return LocationStore.headersFromJson(prefs(context).getString(KEY_HEADERS, null));
++        return SecureHeaderStorage.readHeaders(
++            prefs(context), KEY_HEADERS, SecureHeaderStorage.GEOFENCE_KEY_ALIAS);
+     }
+ 
+     static String getUrl(Context context) {
+diff --git a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/HeaderAesGcmCodec.java b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/HeaderAesGcmCodec.java
+new file mode 100644
+index 0000000..29624b1
+--- /dev/null
++++ b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/HeaderAesGcmCodec.java
+@@ -0,0 +1,64 @@
++package com.capgo.capacitor_background_geolocation;
++
++import java.nio.ByteBuffer;
++import java.security.GeneralSecurityException;
++import java.util.Arrays;
++import javax.crypto.Cipher;
++import javax.crypto.SecretKey;
++import javax.crypto.spec.GCMParameterSpec;
++
++/**
++ * Encrypts persisted native request headers. The key must be supplied by the
++ * platform keystore and must never be exported with the ciphertext.
++ */
++final class HeaderAesGcmCodec {
++    static final String PREFIX = "enc:v1:";
++    private static final int GCM_TAG_BITS = 128;
++    private static final int MIN_IV_LENGTH = 12;
++
++    interface Base64Codec {
++        String encode(byte[] value);
++        byte[] decode(String value);
++    }
++
++    private HeaderAesGcmCodec() {}
++
++    static boolean isEncrypted(String value) {
++        return value != null && value.startsWith(PREFIX);
++    }
++
++    static boolean shouldMigrateLegacy(String value, boolean keystoreKeyExists) {
++        return value != null && !value.isEmpty() && !isEncrypted(value) && !keystoreKeyExists;
++    }
++
++    static String encrypt(String plaintext, SecretKey key, Base64Codec base64)
++        throws GeneralSecurityException {
++        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
++        cipher.init(Cipher.ENCRYPT_MODE, key);
++        byte[] iv = cipher.getIV();
++        if (iv == null || iv.length != MIN_IV_LENGTH) {
++            throw new GeneralSecurityException("Unexpected AES-GCM IV length");
++        }
++        byte[] ciphertext = cipher.doFinal(plaintext.getBytes(java.nio.charset.StandardCharsets.UTF_8));
++        ByteBuffer payload = ByteBuffer.allocate(iv.length + ciphertext.length);
++        payload.put(iv);
++        payload.put(ciphertext);
++        return PREFIX + base64.encode(payload.array());
++    }
++
++    static String decrypt(String encrypted, SecretKey key, Base64Codec base64)
++        throws GeneralSecurityException {
++        if (encrypted == null || !encrypted.startsWith(PREFIX)) {
++            throw new GeneralSecurityException("Unsupported encrypted header format");
++        }
++        byte[] payload = base64.decode(encrypted.substring(PREFIX.length()));
++        if (payload.length < MIN_IV_LENGTH + (GCM_TAG_BITS / 8)) {
++            throw new GeneralSecurityException("Encrypted header payload is too short");
++        }
++        byte[] iv = Arrays.copyOfRange(payload, 0, MIN_IV_LENGTH);
++        byte[] ciphertext = Arrays.copyOfRange(payload, MIN_IV_LENGTH, payload.length);
++        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
++        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(GCM_TAG_BITS, iv));
++        return new String(cipher.doFinal(ciphertext), java.nio.charset.StandardCharsets.UTF_8);
++    }
++}
+diff --git a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/LocationStore.java b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/LocationStore.java
+index c40047c..2258f0a 100644
+--- a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/LocationStore.java
++++ b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/LocationStore.java
+@@ -74,7 +74,10 @@ final class LocationStore {
+                 .putString(KEY_TITLE, title)
+                 .putString(KEY_MESSAGE, message)
+                 .putFloat(KEY_DISTANCE_FILTER, distanceFilter)
+-                .putString(KEY_HEADERS, headersToJson(headers))
++                .putString(
++                    KEY_HEADERS,
++                    SecureHeaderStorage.encrypt(headersToJson(headers), SecureHeaderStorage.LOCATION_KEY_ALIAS)
++                )
+                 .putLong(KEY_MIN_INTERVAL_MS, Math.max(0L, minIntervalMs))
+                 .putBoolean(KEY_NETWORK_FALLBACK, networkFallback)
+                 .remove(KEY_LAST_POST_TIME);
+@@ -87,7 +90,12 @@ final class LocationStore {
+     }
+ 
+     static void saveHeaders(Context context, Map<String, String> headers) {
+-        prefs(context).edit().putString(KEY_HEADERS, headersToJson(headers)).apply();
++        prefs(context).edit()
++            .putString(
++                KEY_HEADERS,
++                SecureHeaderStorage.encrypt(headersToJson(headers), SecureHeaderStorage.LOCATION_KEY_ALIAS)
++            )
++            .apply();
+     }
+ 
+     static void clear(Context context) {
+@@ -136,7 +144,8 @@ final class LocationStore {
+     }
+ 
+     static Map<String, String> getHeaders(Context context) {
+-        return headersFromJson(prefs(context).getString(KEY_HEADERS, null));
++        return SecureHeaderStorage.readHeaders(
++            prefs(context), KEY_HEADERS, SecureHeaderStorage.LOCATION_KEY_ALIAS);
+     }
+ 
+     // Returns true when this location should be POSTed given the configured
+diff --git a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/SecureHeaderStorage.java b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/SecureHeaderStorage.java
+new file mode 100644
+index 0000000..0e91f9a
+--- /dev/null
++++ b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/SecureHeaderStorage.java
+@@ -0,0 +1,126 @@
++package com.capgo.capacitor_background_geolocation;
++
++import android.content.SharedPreferences;
++import android.security.keystore.KeyGenParameterSpec;
++import android.security.keystore.KeyProperties;
++import android.util.Base64;
++import com.getcapacitor.Logger;
++import java.security.GeneralSecurityException;
++import java.security.Key;
++import java.security.KeyStore;
++import java.util.Collections;
++import java.util.Map;
++import javax.crypto.KeyGenerator;
++import javax.crypto.SecretKey;
++
++/** Encrypts persisted native HTTP headers with a non-exportable Android Keystore key. */
++final class SecureHeaderStorage {
++    private static final String KEYSTORE = "AndroidKeyStore";
++    static final String LOCATION_KEY_ALIAS = "com.capgo.background-geolocation.location-headers.v1";
++    static final String GEOFENCE_KEY_ALIAS = "com.capgo.background-geolocation.geofence-headers.v1";
++
++    private static final HeaderAesGcmCodec.Base64Codec ANDROID_BASE64 =
++        new HeaderAesGcmCodec.Base64Codec() {
++            @Override
++            public String encode(byte[] value) {
++                return Base64.encodeToString(value, Base64.NO_WRAP);
++            }
++
++            @Override
++            public byte[] decode(String value) {
++                return Base64.decode(value, Base64.NO_WRAP);
++            }
++        };
++
++    private SecureHeaderStorage() {}
++
++    static String encrypt(String plaintext, String keyAlias) {
++        try {
++            return HeaderAesGcmCodec.encrypt(plaintext, getOrCreateKey(keyAlias), ANDROID_BASE64);
++        } catch (GeneralSecurityException exception) {
++            throw new IllegalStateException("Could not encrypt background request headers", exception);
++        }
++    }
++
++    static Map<String, String> readHeaders(
++        SharedPreferences preferences,
++        String key,
++        String keyAlias
++    ) {
++        String persisted = preferences.getString(key, null);
++        if (persisted == null || persisted.isEmpty()) return Collections.emptyMap();
++
++        final String plaintext;
++        final boolean needsMigration;
++        try {
++            boolean encrypted = HeaderAesGcmCodec.isEncrypted(persisted);
++            needsMigration = HeaderAesGcmCodec.shouldMigrateLegacy(
++                persisted, !encrypted && hasKey(keyAlias));
++            if (!encrypted && !needsMigration) {
++                // A legacy value is migratable only before this store's key exists.
++                // Once encrypted storage has been used, plaintext indicates tampering
++                // or a downgrade; discard it rather than trusting it as a bearer token.
++                preferences.edit().remove(key).apply();
++                Logger.error("Discarded plaintext background request headers after secure migration");
++                return Collections.emptyMap();
++            }
++            plaintext = needsMigration
++                ? persisted
++                : HeaderAesGcmCodec.decrypt(persisted, getOrCreateKey(keyAlias), ANDROID_BASE64);
++        } catch (Exception exception) {
++            Logger.error("Could not decrypt persisted background request headers");
++            return Collections.emptyMap();
++        }
++
++        Map<String, String> headers = LocationStore.headersFromJson(plaintext);
++        if (needsMigration) {
++            try {
++                preferences.edit().putString(key, encrypt(plaintext, keyAlias)).apply();
++            } catch (RuntimeException exception) {
++                // Fail closed: do not keep a legacy plaintext bearer token on disk.
++                preferences.edit().remove(key).apply();
++                Logger.error("Could not migrate legacy background request headers");
++                return Collections.emptyMap();
++            }
++        }
++        return headers;
++    }
++
++    private static boolean hasKey(String keyAlias) throws GeneralSecurityException {
++        KeyStore keyStore = KeyStore.getInstance(KEYSTORE);
++        try {
++            keyStore.load(null);
++            return keyStore.containsAlias(keyAlias);
++        } catch (Exception exception) {
++            if (exception instanceof GeneralSecurityException) {
++                throw (GeneralSecurityException) exception;
++            }
++            throw new GeneralSecurityException("Could not inspect Android Keystore", exception);
++        }
++    }
++
++    private static SecretKey getOrCreateKey(String keyAlias) throws GeneralSecurityException {
++        KeyStore keyStore = KeyStore.getInstance(KEYSTORE);
++        try {
++            keyStore.load(null);
++            Key existing = keyStore.getKey(keyAlias, null);
++            if (existing instanceof SecretKey) return (SecretKey) existing;
++
++            KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
++            generator.init(new KeyGenParameterSpec.Builder(
++                keyAlias,
++                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
++            )
++                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
++                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
++                .setRandomizedEncryptionRequired(true)
++                .build());
++            return generator.generateKey();
++        } catch (Exception exception) {
++            if (exception instanceof GeneralSecurityException) {
++                throw (GeneralSecurityException) exception;
++            }
++            throw new GeneralSecurityException("Could not access Android Keystore", exception);
++        }
++    }
++}

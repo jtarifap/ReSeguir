@@ -1,0 +1,13 @@
+:root {
+  color: #18352d;
+  background: #f5f8f5;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+html, body { width: 100%; min-height: 100%; margin: 0; }
+body { min-height: 100vh; min-height: 100dvh; }
+#app { min-height: 100vh; min-height: 100dvh; padding: max(24px, env(safe-area-inset-top)) 20px 24px; }

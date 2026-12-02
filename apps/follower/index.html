@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#1b765e" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/app-icon.svg" />
+    <title>Ubicación familiar</title>
+    <style>
+      html, body { height: 100%; margin: 0; font-family: system-ui, sans-serif; }
+      #app { display: grid; grid-template-columns: 260px 1fr; height: 100%; }
+      #sidebar { display: flex; flex-direction: column; border-right: 1px solid #ddd; min-height: 0; }
+      #list { flex: 1; padding: 12px; overflow: auto; }
+      #people-list { margin-top: 12px; }
+      #list button { display: block; width: 100%; margin-bottom: 8px; padding: 10px; text-align: left; }
+      #invite-panel { padding: 12px; border-top: 1px solid #e5e7eb; }
+      #invite-panel h3 { margin: 0 0 10px; font-size: 15px; }
+      #invite-form { display: grid; gap: 8px; }
+      #invite-form label, #invite-result label { font-size: 12px; font-weight: 600; }
+      #invite-label, #invite-url {
+        width: 100%; box-sizing: border-box; padding: 9px;
+        border: 1px solid #ccc; border-radius: 6px; font: inherit; font-size: 13px;
+      }
+      #invite-form button, #invite-result button {
+        padding: 9px; border: 0; border-radius: 6px; background: #2f6fed;
+        color: white; font-size: 13px; cursor: pointer;
+      }
+      #invite-error, #invite-feedback { min-height: 16px; margin: 0; color: #555; font-size: 12px; }
+      #invite-error { color: #c62828; }
+      #invite-result { display: grid; gap: 7px; margin-top: 12px; }
+      #invite-result a { color: #2459c6; font-size: 12px; overflow-wrap: anywhere; }
+      #invite-result .invite-actions { display: flex; gap: 8px; }
+      #invite-result .invite-actions button { flex: 1; }
+      #logout {
+        margin: 12px; padding: 10px; border: 1px solid #ccc; background: #fff;
+        border-radius: 6px; cursor: pointer; font-size: 14px;
+      }
+      #logout:hover { background: #f0f0f0; }
+      #map { height: 100%; }
+      #invitation-fallback {
+        position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center;
+        padding: 20px; background: #f4f6f8;
+      }
+      #invitation-fallback[hidden] { display: none; }
+      .invite-card {
+        width: min(100%, 420px); box-sizing: border-box; padding: 26px;
+        border-radius: 16px; background: white; box-shadow: 0 8px 30px #0002;
+      }
+      .invite-card h1 { margin: 0 0 8px; font-size: 23px; }
+      .invite-card p { color: #56616b; line-height: 1.5; }
+      #open-tracked-app {
+        display: block; margin-top: 18px; padding: 12px; border-radius: 9px;
+        background: #2f6fed; color: white; text-align: center; text-decoration: none;
+      }
+      #invite-fallback-status { font-size: 13px; }
+
+      /* Pantalla de acceso */
+      #auth {
+        position: fixed; inset: 0; display: grid; place-items: center;
+        background: #f4f6f8; z-index: 1000;
+      }
+      #auth[hidden] { display: none; }
+      #auth form {
+        display: flex; flex-direction: column; gap: 10px;
+        width: 320px; padding: 24px; background: #fff; border-radius: 10px;
+        box-shadow: 0 6px 24px rgba(0,0,0,.12);
+      }
+      #auth form[hidden] { display: none; }
+      #auth h2 { margin: 0 0 8px; font-size: 20px; }
+      #auth input { padding: 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px; }
+      #auth button { padding: 10px; border: 0; border-radius: 6px; background: #2f6fed; color: #fff; font-size: 14px; cursor: pointer; }
+      #auth button:hover { background: #2459c6; }
+      #auth .error { color: #c62828; min-height: 18px; margin: 0; font-size: 13px; }
+      #auth small { color: #666; }
+      #auth a { color: #2f6fed; }
+      @media (max-width: 700px) {
+        #app { grid-template-columns: 1fr; grid-template-rows: minmax(180px, 38vh) 1fr; }
+        #sidebar { border-right: 0; border-bottom: 1px solid #ddd; overflow: auto; }
+        #list { flex: initial; padding: 10px 12px 4px; }
+        #people-list { display: flex; gap: 7px; overflow-x: auto; }
+        #people-list button { flex: 0 0 auto; width: auto; min-width: 120px; }
+        #invite-panel { padding: 8px 12px; }
+        #invite-panel h3 { display: none; }
+        #invite-result { grid-template-columns: 1fr auto; align-items: center; }
+        #invite-result .invite-actions { grid-column: 1 / -1; }
+        #logout { margin: 6px 12px 10px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div id="list">
+          <h3>Personas</h3>
+          <div id="people-list"></div>
+        </div>
+        <section id="invite-panel" hidden>
+          <h3>Invitar persona</h3>
+          <form id="invite-form">
+            <label for="invite-label">Nombre para identificarle</label>
+            <input id="invite-label" type="text" maxlength="80" placeholder="Ej.: Ana, Papá" required />
+            <p id="invite-error" role="status" aria-live="polite"></p>
+            <button type="submit">Crear invitación</button>
+          </form>
+          <div id="invite-result" hidden>
+            <label for="invite-url">Enlace · <span id="invite-expires"></span></label>
+            <a id="invite-url" href="#" target="_blank" rel="noreferrer"></a>
+            <div class="invite-actions">
+              <button id="copy-invitation" type="button">Copiar enlace</button>
+              <button id="share-invitation" type="button">Compartir</button>
+            </div>
+            <p id="invite-feedback" role="status" aria-live="polite"></p>
+          </div>
+        </section>
+        <button id="logout" hidden>Cerrar sesión</button>
+      </aside>
+      <div id="map"></div>
+    </div>
+
+    <div id="auth">
+      <form id="login-form">
+        <h2>Entrar</h2>
+        <input id="email" type="email" placeholder="Email" autocomplete="username" required />
+        <input id="password" type="password" placeholder="Contraseña" autocomplete="current-password" required />
+        <p id="auth-error" class="error"></p>
+        <button type="submit">Entrar</button>
+        <p><small>¿No tienes cuenta? <a href="#" id="show-register">Crear cuenta</a></small></p>
+      </form>
+
+      <form id="register-form" hidden>
+        <h2>Crear cuenta</h2>
+        <input id="reg-name" type="text" placeholder="Nombre" autocomplete="name" required />
+        <input id="reg-email" type="email" placeholder="Email" autocomplete="username" required />
+        <input id="reg-password" type="password" placeholder="Contraseña" autocomplete="new-password" required />
+        <p id="reg-error" class="error"></p>
+        <button type="submit">Crear cuenta</button>
+        <p><small>¿Ya tienes cuenta? <a href="#" id="show-login">Entrar</a></small></p>
+      </form>
+    </div>
+
+    <section id="invitation-fallback" hidden>
+      <div class="invite-card">
+        <h1 id="invite-fallback-title">Invitación de ReSeguir</h1>
+        <p id="invite-fallback-description">Consultando invitación…</p>
+        <a id="open-tracked-app" href="#" hidden>Abrir en ReSeguir</a>
+        <p id="invite-fallback-status" aria-live="polite">
+          Para compartir la ubicación con la pantalla apagada se necesita la app ReSeguir.
+          Instálala y vuelve a abrir el enlace para continuar.
+        </p>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

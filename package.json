@@ -1,0 +1,15 @@
+{
+  "name": "ubicacion",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev:server": "npm run dev -w apps/server",
+    "dev:follower": "npm run dev -w apps/follower",
+    "dev:tracked": "npm run dev -w apps/tracked",
+    "demo": "npm run demo:sim -w apps/server",
+    "postinstall": "patch-package"
+  },
+  "dependencies": {
+    "patch-package": "^8.0.1"
+  }
+}

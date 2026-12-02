@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#1b765e" />
+    <title>ReSeguir</title>
+    <style>
+      :root { color: #18352d; background: #f5f8f5; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+      * { box-sizing: border-box; }
+      html, body { width: 100%; min-height: 100%; margin: 0; }
+      body { min-height: 100vh; min-height: 100dvh; }
+      #app { width: min(100%, 520px); min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) 20px 24px; }
+      .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 26px; font-weight: 800; }
+      .brand-mark { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 11px; background: #1b765e; color: white; }
+      .card { padding: 22px; border: 1px solid #dce8e1; border-radius: 18px; background: white; box-shadow: 0 12px 35px #254c3610; }
+      h1 { margin: 0 0 8px; font-size: 23px; letter-spacing: -.03em; }
+      p { color: #65766f; line-height: 1.5; }
+      #invitation-form { display: grid; gap: 12px; margin-top: 20px; }
+      #invitation-form label { font-size: 13px; font-weight: 700; }
+      #display-name { width: 100%; padding: 12px; border: 1px solid #dce8e1; border-radius: 9px; font: inherit; }
+      .consent { display: flex; align-items: flex-start; gap: 10px; color: #53675e; font-weight: 400 !important; line-height: 1.45; }
+      .consent input { margin-top: 3px; }
+      button { width: 100%; padding: 13px; border: 0; border-radius: 10px; background: #1b765e; color: white; font: 700 15px system-ui; }
+      button:disabled { opacity: .55; }
+      #accepted-card button { margin-top: 10px; }
+      #stop-location, #retry-revocation { background: #a53f37; }
+      #app-status, #accept-error { min-height: 22px; font-size: 13px; }
+      #tracking-status { min-height: 22px; font-size: 13px; }
+      #accept-error { color: #b42318; }
+      [hidden] { display: none !important; }
+      @media (prefers-reduced-motion: no-preference) { .card { animation: arrive .2s ease-out; } @keyframes arrive { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } } }
+    </style>
+  </head>
+  <body>
+    <main id="app" aria-live="polite">
+      <header class="brand"><span class="brand-mark">R</span> ReSeguir</header>
+      <p id="app-status" role="status">Abre el enlace de invitación para continuar.</p>
+      <section id="invitation-card" class="card" hidden>
+        <h1 id="invitation-heading">Compartir ubicación</h1>
+        <p id="invitation-summary"></p>
+        <form id="invitation-form">
+          <label for="display-name">¿Cómo te llamamos?</label>
+          <input id="display-name" type="text" maxlength="80" autocomplete="name" required />
+          <label class="consent">
+            <input id="consent" type="checkbox" required />
+            <span>Entiendo quién verá mi ubicación y acepto compartirla. Puedo dejar de compartir cuando quiera.</span>
+          </label>
+          <button id="accept-invitation" type="submit">Aceptar y continuar</button>
+          <p id="accept-error" role="alert"></p>
+        </form>
+      </section>
+      <section id="accepted-card" class="card" hidden>
+        <h1>Invitación aceptada</h1>
+        <p id="accepted-summary">El siguiente paso será activar el permiso de ubicación.</p>
+        <p id="tracking-status" role="status" aria-live="polite"></p>
+        <button id="start-location" type="button">Permitir ubicación y empezar</button>
+        <button id="stop-location" type="button" hidden>Dejar de compartir</button>
+        <button id="retry-revocation" type="button" hidden>Reintentar dejar de compartir</button>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
